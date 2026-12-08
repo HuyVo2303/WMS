@@ -507,6 +507,7 @@ export default function App() {
                 screen === "don-vi-tinh" ||
                 screen === "vi-tri") && (
                 <SetupPanels
+                  key={screen}
                   screen={screen}
                   materials={materials}
                   groups={groups}

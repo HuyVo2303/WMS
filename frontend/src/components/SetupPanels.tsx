@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Plus, Trash2, Pencil, Check, X } from "lucide-react";
 import { apiDelete, apiPatch, apiPost } from "../api";
 import type { Balance, Location, Material, Unit } from "./TransactionPanel";
-import type { Group } from "./QuickAddMaterialModal";
+import QuickAddMaterialModal, { type Group } from "./QuickAddMaterialModal";
 
 interface Props {
   screen: "vat-lieu" | "nhom-vat-lieu" | "don-vi-tinh" | "vi-tri";
@@ -24,6 +24,7 @@ export default function SetupPanels({
   onRefresh,
 }: Props) {
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [addMatOpen, setAddMatOpen] = useState(false);
 
   // Group form state
   const [newGroup, setNewGroup] = useState("");
@@ -74,10 +75,22 @@ export default function SetupPanels({
       {/* 1. NGUYÊN VẬT LIỆU */}
       {screen === "vat-lieu" && (
         <div className="space-y-4">
-          <div className="border-l-4 border-amber-500 pl-4">
-            <h2 className="text-2xl font-bold">Nguyên vật liệu</h2>
-            <p className="text-sm text-slate-500">Chỉnh sửa ngưỡng tồn tối thiểu hoặc xóa vật liệu chưa phát sinh giao dịch.</p>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="border-l-4 border-amber-500 pl-4">
+              <h2 className="text-2xl font-bold">Nguyên vật liệu</h2>
+              <p className="text-sm text-slate-500">
+                Thêm mới, chỉnh sửa ngưỡng tồn tối thiểu hoặc xóa vật liệu chưa phát sinh giao dịch.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAddMatOpen(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 text-white text-sm font-medium rounded-lg hover:bg-slate-800 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" /> Thêm vật liệu mới
+            </button>
           </div>
+
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50 text-slate-500 text-xs uppercase">
@@ -419,6 +432,20 @@ export default function SetupPanels({
           </div>
         </div>
       )}
+
+      <QuickAddMaterialModal
+        open={addMatOpen}
+        onClose={() => setAddMatOpen(false)}
+        groups={groups}
+        units={units}
+        onCreated={async (newMat) => {
+          await onRefresh();
+          setMsg({
+            type: "ok",
+            text: `Đã thêm mới ${newMat.material_code} — ${newMat.material_name}.`,
+          });
+        }}
+      />
     </div>
   );
 }

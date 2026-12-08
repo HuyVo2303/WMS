@@ -202,13 +202,15 @@ export default function TransactionPanel({
                 <label className="block text-sm font-semibold text-slate-800">
                   Nguyên vật liệu *
                 </label>
-                <button
-                  type="button"
-                  onClick={() => setQuickAddOpen(true)}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 hover:text-amber-800 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Thêm vật liệu mới
-                </button>
+                {operation === "IN" && (
+                  <button
+                    type="button"
+                    onClick={() => setQuickAddOpen(true)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 hover:text-amber-800 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Thêm vật liệu mới
+                  </button>
+                )}
               </div>
               <select
                 value={selectedMat?.id || ""}
