@@ -1,35 +1,55 @@
 import { useEffect, useState } from "react";
 import {
-  LayoutDashboard,
+  BarChart3,
+  LayoutGrid,
+  Layers,
+  Bell,
+  ArrowDown,
+  ArrowUp,
+  Undo2,
   ArrowLeftRight,
-  MapPin,
+  SlidersHorizontal,
+  Clock,
   FileSpreadsheet,
-  AlertTriangle,
-  RefreshCw,
+  Package,
+  FolderTree,
+  Scale,
+  Grid2X2,
+  Search,
+  ChevronRight,
   Download,
+  RefreshCw,
 } from "lucide-react";
-import { API_BASE, apiGet, apiPost } from "./api";
+import { API_BASE, apiGet } from "./api";
+import TransactionPanel, {
+  type Balance,
+  type Location,
+  type Material,
+  type Unit,
+} from "./components/TransactionPanel";
+import CommandPalette from "./components/CommandPalette";
 
-type Tab = "overview" | "transactions" | "racks" | "reports";
+type ScreenId =
+  | "dashboard"
+  | "tong-quan"
+  | "ton-kho"
+  | "canh-bao"
+  | "nhap-kho"
+  | "xuat-kho"
+  | "tra-lai"
+  | "chuyen-vi-tri"
+  | "dieu-chinh"
+  | "lich-su"
+  | "bao-cao"
+  | "vat-lieu"
+  | "nhom-vat-lieu"
+  | "don-vi-tinh"
+  | "vi-tri";
 
-interface Material {
+interface Group {
   id: string;
-  material_code: string;
-  material_name: string;
-  minimum_stock: string | null;
-}
-
-interface Location {
-  id: string;
-  slot_number: number;
-  location_code: string;
-}
-
-interface Balance {
-  id: string;
-  material_id: string;
-  location_id: string;
-  quantity: string;
+  name: string;
+  is_active: boolean;
 }
 
 interface Transaction {
@@ -71,8 +91,55 @@ interface ReportRow {
   closing_stock: number;
 }
 
+const NAV_GROUPS: { title?: string; items: { id: ScreenId; label: string; icon: typeof Bell }[] }[] = [
+  {
+    items: [{ id: "dashboard", label: "Dashboard Power BI", icon: BarChart3 }],
+  },
+  {
+    title: "Theo dõi kho",
+    items: [
+      { id: "tong-quan", label: "Tổng quan", icon: LayoutGrid },
+      { id: "ton-kho", label: "Tồn kho", icon: Layers },
+      { id: "canh-bao", label: "Cảnh báo tồn kho", icon: Bell },
+    ],
+  },
+  {
+    title: "Giao dịch kho",
+    items: [
+      { id: "nhap-kho", label: "Nhập kho", icon: ArrowDown },
+      { id: "xuat-kho", label: "Xuất cho xưởng", icon: ArrowUp },
+      { id: "tra-lai", label: "Trả lại kho", icon: Undo2 },
+      { id: "chuyen-vi-tri", label: "Chuyển vị trí", icon: ArrowLeftRight },
+      { id: "dieu-chinh", label: "Điều chỉnh tồn", icon: SlidersHorizontal },
+    ],
+  },
+  {
+    title: "Đối soát và báo cáo",
+    items: [
+      { id: "lich-su", label: "Lịch sử giao dịch", icon: Clock },
+      { id: "bao-cao", label: "Báo cáo nhập–xuất–tồn", icon: FileSpreadsheet },
+    ],
+  },
+  {
+    title: "Thiết lập kho",
+    items: [
+      { id: "vat-lieu", label: "Nguyên vật liệu", icon: Package },
+      { id: "nhom-vat-lieu", label: "Nhóm vật liệu", icon: FolderTree },
+      { id: "don-vi-tinh", label: "Đơn vị tính", icon: Scale },
+      { id: "vi-tri", label: "Vị trí kho", icon: Grid2X2 },
+    ],
+  },
+];
+
+const ALL_SCREENS = NAV_GROUPS.flatMap((g) => g.items.map(({ id, label }) => ({ id, label })));
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState<Tab>("overview");
+  const [screen, setScreen] = useState<ScreenId>("nhap-kho");
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [selectedMatForTx, setSelectedMatForTx] = useState<string | undefined>(undefined);
+
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [units, setUnits] = useState<Unit[]>([]);
   const [materials, setMaterials] = useState<Material[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
   const [balances, setBalances] = useState<Balance[]>([]);
@@ -83,29 +150,23 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Transaction Form State
-  const [txType, setTxType] = useState("IN");
-  const [materialId, setMaterialId] = useState("");
-  const [fromLocId, setFromLocId] = useState("");
-  const [toLocId, setToLocId] = useState("");
-  const [quantity, setQuantity] = useState("");
-  const [counterparty, setCounterparty] = useState("");
-  const [reason, setReason] = useState("");
-  const [txMessage, setTxMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
-
   const loadAll = async () => {
     setLoading(true);
     setError(null);
     try {
-      const [mats, locs, bals, txs, ov, alts, rep] = await Promise.all([
+      const [grps, uns, mats, locs, bals, txs, ov, alts, rep] = await Promise.all([
+        apiGet<Group[]>("/setup/groups"),
+        apiGet<Unit[]>("/setup/units"),
         apiGet<Material[]>("/setup/materials"),
         apiGet<Location[]>("/setup/locations"),
         apiGet<Balance[]>("/balances"),
-        apiGet<Transaction[]>("/transactions?limit=30"),
+        apiGet<Transaction[]>("/transactions?limit=50"),
         apiGet<OverviewKPI>("/reports/overview"),
         apiGet<AlertItem[]>("/reports/alerts"),
         apiGet<ReportRow[]>("/reports/in-out-stock"),
       ]);
+      setGroups(grps);
+      setUnits(uns);
       setMaterials(mats);
       setLocations(locs);
       setBalances(bals);
@@ -113,11 +174,8 @@ export default function App() {
       setOverview(ov);
       setAlerts(alts);
       setReportRows(rep);
-      if (!materialId && mats.length > 0) setMaterialId(mats[0].id);
-      if (!toLocId && locs.length > 0) setToLocId(locs[0].id);
-      if (!fromLocId && locs.length > 0) setFromLocId(locs[0].id);
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Failed to connect to FastAPI on port 8000.");
+      setError(e instanceof Error ? e.message : "Không thể kết nối FastAPI (port 8000).");
     } finally {
       setLoading(false);
     }
@@ -127,399 +185,459 @@ export default function App() {
     loadAll();
   }, []);
 
+  // Global Ctrl + K / Cmd + K listener
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   const matMap = Object.fromEntries(materials.map((m) => [m.id, m]));
   const locMap = Object.fromEntries(locations.map((l) => [l.id, l]));
+  const unitMap = Object.fromEntries(units.map((u) => [u.id, u]));
+  const groupMap = Object.fromEntries(groups.map((g) => [g.id, g]));
 
-  const handleTransactionSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setTxMessage(null);
-    const needsFrom = ["OUT", "TRANSFER", "ADJUST_OUT"].includes(txType);
-    const needsTo = ["IN", "RETURN", "TRANSFER", "ADJUST_IN"].includes(txType);
+  const stockByMaterial = balances.reduce<Record<string, number>>((acc, b) => {
+    acc[b.material_id] = (acc[b.material_id] || 0) + parseFloat(b.quantity);
+    return acc;
+  }, {});
 
-    try {
-      const created = await apiPost<Transaction>("/transactions", {
-        transaction_type: txType,
-        material_id: materialId,
-        quantity: Number(quantity),
-        from_location_id: needsFrom ? fromLocId : null,
-        to_location_id: needsTo ? toLocId : null,
-        counterparty: counterparty.trim() || null,
-        reason: reason.trim() || null,
-      });
-      setTxMessage({ type: "ok", text: `Saved ${created.transaction_code} successfully!` });
-      setQuantity("");
-      setCounterparty("");
-      setReason("");
-      await loadAll();
-    } catch (err: unknown) {
-      setTxMessage({
-        type: "err",
-        text: err instanceof Error ? err.message : "Transaction failed",
-      });
-    }
-  };
+  const renderSkeleton = () => (
+    <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-3 animate-pulse">
+      <div className="h-4 bg-slate-200 rounded w-3/4" />
+      <div className="h-4 bg-slate-200 rounded w-1/2" />
+      <div className="h-4 bg-slate-200 rounded w-2/3" />
+      <div className="h-4 bg-slate-200 rounded w-5/12" />
+    </div>
+  );
 
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900">
       {/* Sidebar */}
-      <aside className="w-64 bg-slate-900 text-white p-6 flex flex-col gap-6 shrink-0">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight">Kalotoys WMS</h1>
-          <p className="text-xs text-slate-400 mt-1">Raw Material Inventory</p>
+      <aside className="w-64 bg-white border-r border-slate-200 flex flex-col shrink-0">
+        <div className="p-4 border-b border-slate-100">
+          <div className="flex items-center gap-3 px-1">
+            <div className="w-9 h-9 rounded-lg bg-slate-900 text-amber-400 font-bold flex items-center justify-center text-sm">
+              KT
+            </div>
+            <div>
+              <div className="font-bold text-slate-900 leading-tight">Kalotoys</div>
+              <div className="text-xs text-slate-500">Quản lý kho</div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            className="mt-4 w-full flex items-center justify-between px-3 py-2 text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100 cursor-pointer"
+          >
+            <span className="flex items-center gap-2">
+              <Search className="w-3.5 h-3.5" /> Tìm nhanh
+            </span>
+            <kbd className="px-1.5 py-0.5 bg-white border border-slate-200 rounded text-[10px] font-mono">
+              Ctrl K
+            </kbd>
+          </button>
         </div>
-        <nav className="flex flex-col gap-1.5 text-sm">
-          {[
-            { id: "overview", label: "Overview & Alerts", icon: LayoutDashboard },
-            { id: "transactions", label: "Stock Transactions", icon: ArrowLeftRight },
-            { id: "racks", label: "Rack Map (5×6)", icon: MapPin },
-            { id: "reports", label: "In–Out–Stock Report", icon: FileSpreadsheet },
-          ].map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              onClick={() => setActiveTab(id as Tab)}
-              className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-left cursor-pointer transition ${
-                activeTab === id
-                  ? "bg-indigo-600 text-white font-medium"
-                  : "text-slate-300 hover:bg-slate-800"
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              {label}
-            </button>
+
+        <nav className="flex-1 overflow-y-auto p-3 space-y-5">
+          {NAV_GROUPS.map((group, idx) => (
+            <div key={idx}>
+              {group.title && (
+                <h2 className="px-3 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  {group.title}
+                </h2>
+              )}
+              <ul className="space-y-0.5">
+                {group.items.map(({ id, label, icon: Icon }) => {
+                  const active = screen === id;
+                  return (
+                    <li key={id}>
+                      <button
+                        type="button"
+                        onClick={() => setScreen(id)}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm cursor-pointer transition ${
+                          active
+                            ? "bg-slate-900 text-white font-medium"
+                            : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span>{label}</span>
+                        </span>
+                        {active && <ChevronRight className="w-3.5 h-3.5 text-amber-400" />}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           ))}
         </nav>
       </aside>
 
       {/* Main Content */}
       <main className="flex-1 p-8 overflow-auto">
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <h2 className="text-2xl font-bold capitalize">{activeTab.replace("-", " ")}</h2>
-            <p className="text-sm text-slate-500">PostgreSQL + FastAPI Live Workspace</p>
-          </div>
-          <button
-            onClick={loadAll}
-            className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-100 cursor-pointer"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} /> Refresh
-          </button>
-        </div>
-
-        {error && (
-          <div className="mb-6 p-4 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm">
-            {error}
-          </div>
-        )}
-
-        {/* TAB 1: OVERVIEW & ALERTS */}
-        {activeTab === "overview" && (
-          <div className="space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                <p className="text-sm text-slate-500">Active Materials</p>
-                <p className="text-3xl font-bold mt-1">{overview?.total_materials ?? "—"}</p>
-              </div>
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                <p className="text-sm text-slate-500">Low-Stock Alerts</p>
-                <p className="text-3xl font-bold mt-1 text-amber-600">{overview?.low_stock_count ?? "—"}</p>
-              </div>
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                <p className="text-sm text-slate-500">Transactions (Last 7 Days)</p>
-                <p className="text-3xl font-bold mt-1 text-indigo-600">
-                  {overview?.transactions_last_7_days ?? "—"}
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="px-6 py-4 border-b border-slate-200 font-semibold flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-500" /> Low-Stock Alerts (Cảnh báo tồn kho)
-              </div>
-              <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 text-slate-500 uppercase text-xs">
-                  <tr>
-                    <th className="px-6 py-3">Code</th>
-                    <th className="px-6 py-3">Material</th>
-                    <th className="px-6 py-3">Current</th>
-                    <th className="px-6 py-3">Min Stock</th>
-                    <th className="px-6 py-3">Shortage</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {alerts.map((a) => (
-                    <tr key={a.material_code} className="hover:bg-slate-50">
-                      <td className="px-6 py-3 font-mono text-indigo-600 font-medium">{a.material_code}</td>
-                      <td className="px-6 py-3">{a.material_name}</td>
-                      <td className="px-6 py-3 font-semibold">{a.current_stock} {a.unit}</td>
-                      <td className="px-6 py-3 text-slate-500">{a.minimum_stock} {a.unit}</td>
-                      <td className="px-6 py-3 text-red-600 font-semibold">-{a.shortage} {a.unit}</td>
-                    </tr>
-                  ))}
-                  {alerts.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="px-6 py-8 text-center text-slate-400">
-                        All materials are above minimum stock.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 2: TRANSACTIONS */}
-        {activeTab === "transactions" && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <form
-              onSubmit={handleTransactionSubmit}
-              className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4 h-fit"
+        <div className="max-w-6xl mx-auto">
+          <div className="flex justify-end mb-4">
+            <button
+              type="button"
+              onClick={loadAll}
+              className="flex items-center gap-2 px-3 py-1.5 bg-white border border-slate-200 text-slate-600 text-xs font-medium rounded-lg hover:bg-slate-100 cursor-pointer"
             >
-              <h3 className="font-semibold text-base">New Stock Movement</h3>
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} /> Làm mới
+            </button>
+          </div>
 
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Type</label>
-                <select
-                  value={txType}
-                  onChange={(e) => setTxType(e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                >
-                  <option value="IN">IN (Nhập kho)</option>
-                  <option value="OUT">OUT (Xuất cho xưởng)</option>
-                  <option value="RETURN">RETURN (Trả lại kho)</option>
-                  <option value="TRANSFER">TRANSFER (Chuyển vị trí)</option>
-                  <option value="ADJUST_IN">ADJUST_IN (Điều chỉnh tăng)</option>
-                  <option value="ADJUST_OUT">ADJUST_OUT (Điều chỉnh giảm)</option>
-                </select>
-              </div>
+          {error && (
+            <div className="mb-6 p-4 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm">
+              {error}
+            </div>
+          )}
 
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Material</label>
-                <select
-                  value={materialId}
-                  onChange={(e) => setMaterialId(e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                >
-                  {materials.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.material_code} — {m.material_name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+          {loading && materials.length === 0 ? (
+            renderSkeleton()
+          ) : (
+            <>
+              {/* 1. DASHBOARD POWER BI */}
+              {screen === "dashboard" && (
+                <div className="space-y-6">
+                  <div className="border-l-4 border-amber-500 pl-4">
+                    <h2 className="text-2xl font-bold">Dashboard Power BI</h2>
+                    <p className="text-sm text-slate-500">Báo cáo phân tích tồn kho trực quan.</p>
+                  </div>
+                  <div className="bg-white rounded-xl border border-slate-200 p-10 text-center space-y-3">
+                    <BarChart3 className="w-10 h-10 text-slate-400 mx-auto" />
+                    <p className="font-semibold text-slate-800">Power BI Report Embed</p>
+                    <p className="text-sm text-slate-500 max-w-md mx-auto">
+                      Kết nối Power BI Desktop với endpoint{" "}
+                      <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs">
+                        /api/reports/in-out-stock
+                      </code>{" "}
+                      và dán iframe nhúng Power BI tại đây sau khi publish.
+                    </p>
+                  </div>
+                </div>
+              )}
 
-              {["OUT", "TRANSFER", "ADJUST_OUT"].includes(txType) && (
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">From Slot</label>
-                  <select
-                    value={fromLocId}
-                    onChange={(e) => setFromLocId(e.target.value)}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                  >
-                    {locations.map((l) => (
-                      <option key={l.id} value={l.id}>Slot {l.location_code}</option>
+              {/* 2. TỔNG QUAN */}
+              {screen === "tong-quan" && (
+                <div className="space-y-6">
+                  <div className="border-l-4 border-amber-500 pl-4">
+                    <h2 className="text-2xl font-bold">Tổng quan</h2>
+                    <p className="text-sm text-slate-500">Tình trạng kho nguyên vật liệu hiện tại.</p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="bg-white p-5 rounded-xl border border-slate-200">
+                      <p className="text-sm text-slate-500">Nguyên vật liệu đang dùng</p>
+                      <p className="text-3xl font-bold mt-1">{overview?.total_materials ?? 0}</p>
+                    </div>
+                    <div className="bg-white p-5 rounded-xl border border-slate-200">
+                      <p className="text-sm text-slate-500">Cảnh báo tồn thấp</p>
+                      <p className="text-3xl font-bold mt-1 text-red-600">{overview?.low_stock_count ?? 0}</p>
+                    </div>
+                    <div className="bg-white p-5 rounded-xl border border-slate-200">
+                      <p className="text-sm text-slate-500">Giao dịch 7 ngày qua</p>
+                      <p className="text-3xl font-bold mt-1">{overview?.transactions_last_7_days ?? 0}</p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 3. TỒN KHO */}
+              {screen === "ton-kho" && (
+                <div className="space-y-6">
+                  <div className="border-l-4 border-amber-500 pl-4">
+                    <h2 className="text-2xl font-bold">Tồn kho</h2>
+                    <p className="text-sm text-slate-500">Tổng hợp tồn kho hiện tại theo từng nguyên vật liệu.</p>
+                  </div>
+                  <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+                    <table className="w-full text-left text-sm">
+                      <thead className="bg-slate-50 text-slate-500 text-xs uppercase">
+                        <tr>
+                          <th className="px-6 py-3">Mã</th>
+                          <th className="px-6 py-3">Tên nguyên vật liệu</th>
+                          <th className="px-6 py-3">Tồn hiện tại</th>
+                          <th className="px-6 py-3">Ngưỡng tối thiểu</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {materials.map((m) => (
+                          <tr key={m.id} className="hover:bg-slate-50">
+                            <td className="px-6 py-3 font-mono text-xs font-medium">{m.material_code}</td>
+                            <td className="px-6 py-3 font-medium">{m.material_name}</td>
+                            <td className="px-6 py-3 font-bold">
+                              {stockByMaterial[m.id] || 0} {unitMap[m.unit_id]?.name}
+                            </td>
+                            <td className="px-6 py-3 text-slate-500">{m.minimum_stock ?? "—"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* 4. CẢNH BÁO TỒN KHO */}
+              {screen === "canh-bao" && (
+                <div className="space-y-6">
+                  <div className="border-l-4 border-amber-500 pl-4">
+                    <h2 className="text-2xl font-bold">Cảnh báo tồn kho</h2>
+                    <p className="text-sm text-slate-500">Danh sách vật liệu dưới ngưỡng tối thiểu.</p>
+                  </div>
+                  <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+                    <table className="w-full text-left text-sm">
+                      <thead className="bg-slate-50 text-slate-500 text-xs uppercase">
+                        <tr>
+                          <th className="px-6 py-3">Mã</th>
+                          <th className="px-6 py-3">Nguyên vật liệu</th>
+                          <th className="px-6 py-3">Hiện tại</th>
+                          <th className="px-6 py-3">Tối thiểu</th>
+                          <th className="px-6 py-3">Thiếu</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {alerts.map((a) => (
+                          <tr key={a.material_code}>
+                            <td className="px-6 py-3 font-mono text-xs">{a.material_code}</td>
+                            <td className="px-6 py-3 font-medium">{a.material_name}</td>
+                            <td className="px-6 py-3">{a.current_stock} {a.unit}</td>
+                            <td className="px-6 py-3 text-slate-500">{a.minimum_stock} {a.unit}</td>
+                            <td className="px-6 py-3 text-red-600 font-bold">-{a.shortage} {a.unit}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* 5–9. TRANSACTION SCREENS (Reusable TransactionPanel) */}
+              {screen === "nhap-kho" && (
+                <TransactionPanel groups={groups} operation="IN" materials={materials} units={units} locations={locations} balances={balances} initialMaterialId={selectedMatForTx} onSuccess={loadAll} />
+              )}
+              {screen === "xuat-kho" && (
+                <TransactionPanel groups={groups} operation="OUT" materials={materials} units={units} locations={locations} balances={balances} initialMaterialId={selectedMatForTx} onSuccess={loadAll} />
+              )}
+              {screen === "tra-lai" && (
+                <TransactionPanel groups={groups} operation="RETURN" materials={materials} units={units} locations={locations} balances={balances} initialMaterialId={selectedMatForTx} onSuccess={loadAll} />
+              )}
+              {screen === "chuyen-vi-tri" && (
+                <TransactionPanel groups={groups} operation="TRANSFER" materials={materials} units={units} locations={locations} balances={balances} initialMaterialId={selectedMatForTx} onSuccess={loadAll} />
+              )}
+              {screen === "dieu-chinh" && (
+                <TransactionPanel groups={groups} operation="ADJUST" materials={materials} units={units} locations={locations} balances={balances} initialMaterialId={selectedMatForTx} onSuccess={loadAll} />
+              )}
+
+              {/* 10. LỊCH SỬ GIAO DỊCH */}
+              {screen === "lich-su" && (
+                <div className="space-y-6">
+                  <div className="border-l-4 border-amber-500 pl-4">
+                    <h2 className="text-2xl font-bold">Lịch sử giao dịch</h2>
+                    <p className="text-sm text-slate-500">Sổ cái ghi nhận mọi biến động tồn kho.</p>
+                  </div>
+                  <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+                    <table className="w-full text-left text-sm">
+                      <thead className="bg-slate-50 text-slate-500 text-xs uppercase">
+                        <tr>
+                          <th className="px-5 py-3">Mã phiếu</th>
+                          <th className="px-5 py-3">Loại</th>
+                          <th className="px-5 py-3">Vật liệu</th>
+                          <th className="px-5 py-3">Số lượng</th>
+                          <th className="px-5 py-3">Ô kệ</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {transactions.map((t) => (
+                          <tr key={t.id}>
+                            <td className="px-5 py-3 font-mono text-xs">{t.transaction_code}</td>
+                            <td className="px-5 py-3 text-xs font-semibold">{t.transaction_type}</td>
+                            <td className="px-5 py-3">{matMap[t.material_id]?.material_name ?? "—"}</td>
+                            <td className="px-5 py-3 font-bold">{t.quantity}</td>
+                            <td className="px-5 py-3 text-xs text-slate-500">
+                              {t.from_location_id ? locMap[t.from_location_id]?.location_code : "—"} →{" "}
+                              {t.to_location_id ? locMap[t.to_location_id]?.location_code : "—"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* 11. BÁO CÁO NHẬP-XUẤT-TỒN */}
+              {screen === "bao-cao" && (
+                <div className="space-y-6">
+                  <div className="flex items-center justify-between">
+                    <div className="border-l-4 border-amber-500 pl-4">
+                      <h2 className="text-2xl font-bold">Báo cáo nhập–xuất–tồn</h2>
+                      <p className="text-sm text-slate-500">Tổng hợp biến động 30 ngày gần nhất.</p>
+                    </div>
+                    <a
+                      href={`${API_BASE}/reports/in-out-stock/export`}
+                      className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white text-xs font-medium rounded-lg hover:bg-emerald-700"
+                    >
+                      <Download className="w-4 h-4" /> Xuất Excel (.xlsx)
+                    </a>
+                  </div>
+                  <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+                    <table className="w-full text-left text-sm">
+                      <thead className="bg-slate-50 text-slate-500 text-xs uppercase">
+                        <tr>
+                          <th className="px-5 py-3">Mã</th>
+                          <th className="px-5 py-3">Vật liệu</th>
+                          <th className="px-5 py-3">Đầu kỳ</th>
+                          <th className="px-5 py-3">Nhập</th>
+                          <th className="px-5 py-3">Xuất</th>
+                          <th className="px-5 py-3">Cuối kỳ</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {reportRows.map((r) => (
+                          <tr key={r.material_code}>
+                            <td className="px-5 py-3 font-mono text-xs">{r.material_code}</td>
+                            <td className="px-5 py-3 font-medium">{r.material_name}</td>
+                            <td className="px-5 py-3">{r.opening_stock}</td>
+                            <td className="px-5 py-3 text-emerald-600">+{r.total_in}</td>
+                            <td className="px-5 py-3 text-red-600">-{r.total_out}</td>
+                            <td className="px-5 py-3 font-bold">{r.closing_stock} {r.unit}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* 12–14. SETUP CATALOGS */}
+              {screen === "vat-lieu" && (
+                <div className="space-y-4">
+                  <div className="border-l-4 border-amber-500 pl-4">
+                    <h2 className="text-2xl font-bold">Nguyên vật liệu</h2>
+                    <p className="text-sm text-slate-500">Danh mục nguyên vật liệu trong kho.</p>
+                  </div>
+                  <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+                    <table className="w-full text-left text-sm">
+                      <thead className="bg-slate-50 text-slate-500 text-xs uppercase">
+                        <tr>
+                          <th className="px-6 py-3">Mã</th>
+                          <th className="px-6 py-3">Tên</th>
+                          <th className="px-6 py-3">Nhóm</th>
+                          <th className="px-6 py-3">Đơn vị</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {materials.map((m) => (
+                          <tr key={m.id}>
+                            <td className="px-6 py-3 font-mono text-xs">{m.material_code}</td>
+                            <td className="px-6 py-3 font-medium">{m.material_name}</td>
+                            <td className="px-6 py-3 text-slate-500">{groupMap[m.group_id]?.name}</td>
+                            <td className="px-6 py-3 text-slate-500">{unitMap[m.unit_id]?.name}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {screen === "nhom-vat-lieu" && (
+                <div className="space-y-4">
+                  <div className="border-l-4 border-amber-500 pl-4">
+                    <h2 className="text-2xl font-bold">Nhóm vật liệu</h2>
+                  </div>
+                  <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-200">
+                    {groups.map((g) => (
+                      <div key={g.id} className="px-6 py-3.5 text-sm font-medium">{g.name}</div>
                     ))}
-                  </select>
+                  </div>
                 </div>
               )}
 
-              {["IN", "RETURN", "TRANSFER", "ADJUST_IN"].includes(txType) && (
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">To Slot</label>
-                  <select
-                    value={toLocId}
-                    onChange={(e) => setToLocId(e.target.value)}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                  >
-                    {locations.map((l) => (
-                      <option key={l.id} value={l.id}>Slot {l.location_code}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Quantity</label>
-                <input
-                  type="number"
-                  step="any"
-                  min="0.001"
-                  required
-                  value={quantity}
-                  onChange={(e) => setQuantity(e.target.value)}
-                  placeholder="e.g. 10"
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                />
-              </div>
-
-              {["OUT", "RETURN", "IN"].includes(txType) && (
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">
-                    Counterparty {["OUT", "RETURN"].includes(txType) ? "(Required)" : "(Optional)"}
-                  </label>
-                  <input
-                    type="text"
-                    required={["OUT", "RETURN"].includes(txType)}
-                    value={counterparty}
-                    onChange={(e) => setCounterparty(e.target.value)}
-                    placeholder="Supplier or Workshop Dept"
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                  />
-                </div>
-              )}
-
-              {["ADJUST_IN", "ADJUST_OUT"].includes(txType) && (
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Reason (Required)</label>
-                  <input
-                    type="text"
-                    required
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                    placeholder="Stock count variance / damaged"
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                  />
-                </div>
-              )}
-
-              {txMessage && (
-                <div
-                  className={`p-3 rounded-lg text-xs ${
-                    txMessage.type === "ok"
-                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                      : "bg-red-50 text-red-700 border border-red-200"
-                  }`}
-                >
-                  {txMessage.text}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                className="w-full py-2.5 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 cursor-pointer"
-              >
-                Submit Transaction
-              </button>
-            </form>
-
-            <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="px-6 py-4 border-b border-slate-200 font-semibold">Recent Ledger History</div>
-              <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 text-slate-500 uppercase text-xs">
-                  <tr>
-                    <th className="px-4 py-3">Code</th>
-                    <th className="px-4 py-3">Type</th>
-                    <th className="px-4 py-3">Material</th>
-                    <th className="px-4 py-3">Qty</th>
-                    <th className="px-4 py-3">Slot(s)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {transactions.map((t) => (
-                    <tr key={t.id} className="hover:bg-slate-50">
-                      <td className="px-4 py-3 font-mono text-xs font-medium">{t.transaction_code}</td>
-                      <td className="px-4 py-3">
-                        <span className="px-2 py-0.5 rounded bg-slate-100 text-xs font-medium">
-                          {t.transaction_type}
+              {screen === "don-vi-tinh" && (
+                <div className="space-y-4">
+                  <div className="border-l-4 border-amber-500 pl-4">
+                    <h2 className="text-2xl font-bold">Đơn vị tính</h2>
+                  </div>
+                  <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-200">
+                    {units.map((u) => (
+                      <div key={u.id} className="px-6 py-3.5 text-sm flex justify-between">
+                        <span className="font-medium">{u.name}</span>
+                        <span className="text-xs text-slate-500">
+                          {u.allow_decimal ? "Cho phép số thập phân" : "Chỉ số nguyên"}
                         </span>
-                      </td>
-                      <td className="px-4 py-3">{matMap[t.material_id]?.material_code ?? "—"}</td>
-                      <td className="px-4 py-3 font-semibold">{t.quantity}</td>
-                      <td className="px-4 py-3 text-xs text-slate-500">
-                        {t.from_location_id ? locMap[t.from_location_id]?.location_code : "—"} →{" "}
-                        {t.to_location_id ? locMap[t.to_location_id]?.location_code : "—"}
-                      </td>
-                    </tr>
-                  ))}
-                  {transactions.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="px-4 py-8 text-center text-slate-400">
-                        No transactions recorded yet.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 3: RACK MAP (5x6) */}
-        {activeTab === "racks" && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
-            {locations.map((loc) => {
-              const slotBalances = balances.filter((b) => b.location_id === loc.id);
-              return (
-                <div
-                  key={loc.id}
-                  className={`p-4 rounded-xl border ${
-                    slotBalances.length > 0
-                      ? "bg-indigo-50/60 border-indigo-200"
-                      : "bg-white border-slate-200"
-                  }`}
-                >
-                  <div className="text-xs font-bold text-slate-500 mb-2">Slot {loc.location_code}</div>
-                  {slotBalances.length === 0 ? (
-                    <div className="text-xs text-slate-400">Empty</div>
-                  ) : (
-                    <ul className="space-y-1">
-                      {slotBalances.map((b) => (
-                        <li key={b.id} className="text-xs flex justify-between gap-1">
-                          <span className="font-mono text-indigo-700 truncate">
-                            {matMap[b.material_id]?.material_code}
-                          </span>
-                          <span className="font-bold">{b.quantity}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              );
-            })}
-          </div>
-        )}
+              )}
 
-        {/* TAB 4: IN-OUT-STOCK REPORT */}
-        {activeTab === "reports" && (
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-              <span className="font-semibold">In–Out–Stock Summary (Last 30 Days)</span>
-              <a
-                href={`${API_BASE}/reports/in-out-stock/export`}
-                className="flex items-center gap-2 px-3.5 py-2 bg-emerald-600 text-white text-xs font-medium rounded-lg hover:bg-emerald-700"
-              >
-                <Download className="w-4 h-4" /> Export Excel (.xlsx)
-              </a>
-            </div>
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 text-slate-500 uppercase text-xs">
-                <tr>
-                  <th className="px-6 py-3">Code</th>
-                  <th className="px-6 py-3">Material</th>
-                  <th className="px-6 py-3">Group</th>
-                  <th className="px-6 py-3">Opening</th>
-                  <th className="px-6 py-3">In</th>
-                  <th className="px-6 py-3">Out</th>
-                  <th className="px-6 py-3">Closing</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {reportRows.map((r) => (
-                  <tr key={r.material_code} className="hover:bg-slate-50">
-                    <td className="px-6 py-3 font-mono text-indigo-600 font-medium">{r.material_code}</td>
-                    <td className="px-6 py-3">{r.material_name}</td>
-                    <td className="px-6 py-3 text-slate-500">{r.group}</td>
-                    <td className="px-6 py-3">{r.opening_stock}</td>
-                    <td className="px-6 py-3 text-emerald-600 font-medium">+{r.total_in}</td>
-                    <td className="px-6 py-3 text-red-600 font-medium">-{r.total_out}</td>
-                    <td className="px-6 py-3 font-bold">{r.closing_stock} {r.unit}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+              {/* 15. VỊ TRÍ KHO (5x6 RACK MAP) */}
+              {screen === "vi-tri" && (
+                <div className="space-y-6">
+                  <div className="border-l-4 border-amber-500 pl-4">
+                    <h2 className="text-2xl font-bold">Vị trí kho</h2>
+                    <p className="text-sm text-slate-500">Sơ đồ 5 kệ × 6 ô (30 vị trí lưu trữ).</p>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
+                    {locations.map((loc) => {
+                      const slotBalances = balances.filter((b) => b.location_id === loc.id);
+                      return (
+                        <div
+                          key={loc.id}
+                          className={`p-4 rounded-xl border ${
+                            slotBalances.length > 0
+                              ? "bg-amber-50/60 border-amber-300"
+                              : "bg-white border-slate-200"
+                          }`}
+                        >
+                          <div className="text-xs font-bold text-slate-500 mb-2">Ô {loc.location_code}</div>
+                          {slotBalances.length === 0 ? (
+                            <div className="text-xs text-slate-400">Trống</div>
+                          ) : (
+                            <ul className="space-y-1">
+                              {slotBalances.map((b) => (
+                                <li key={b.id} className="text-xs flex justify-between gap-1">
+                                  <span className="font-mono text-slate-800 truncate">
+                                    {matMap[b.material_id]?.material_code}
+                                  </span>
+                                  <span className="font-bold">{b.quantity}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
       </main>
+
+      {/* Ctrl + K Quick Search Dialog */}
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        screens={ALL_SCREENS}
+        materials={materials}
+        locations={locations}
+        onSelectScreen={(id) => setScreen(id as ScreenId)}
+        onSelectMaterial={(matId) => {
+          setSelectedMatForTx(matId);
+          setScreen("nhap-kho");
+        }}
+        onSelectLocation={() => setScreen("vi-tri")}
+      />
     </div>
   );
 }
