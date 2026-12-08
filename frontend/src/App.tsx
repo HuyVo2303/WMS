@@ -1,6 +1,7 @@
-import { API_BASE, apiGet, apiPost } from "./api";
+import { apiGet, apiPost } from "./api";
 import SetupPanels from "./components/SetupPanels";
 import { useEffect, useState } from "react";
+import ReportPanel from "./components/ReportPanel";
 import {
   BarChart3,
   LayoutGrid,
@@ -19,7 +20,6 @@ import {
   Grid2X2,
   Search,
   ChevronRight,
-  Download,
   RefreshCw,
 } from "lucide-react";
 import TransactionPanel, {
@@ -147,7 +147,6 @@ export default function App() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [overview, setOverview] = useState<OverviewKPI | null>(null);
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
-  const [reportRows, setReportRows] = useState<ReportRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -155,7 +154,7 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
-      const [grps, uns, mats, locs, bals, txs, ov, alts, rep] = await Promise.all([
+      const [grps, uns, mats, locs, bals, txs, ov, alts] = await Promise.all([
         apiGet<Group[]>("/setup/groups"),
         apiGet<Unit[]>("/setup/units"),
         apiGet<Material[]>("/setup/materials"),
@@ -174,7 +173,6 @@ export default function App() {
       setTransactions(txs);
       setOverview(ov);
       setAlerts(alts);
-      setReportRows(rep);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Không thể kết nối FastAPI (port 8000).");
     } finally {
@@ -201,7 +199,6 @@ export default function App() {
   const matMap = Object.fromEntries(materials.map((m) => [m.id, m]));
   const locMap = Object.fromEntries(locations.map((l) => [l.id, l]));
   const unitMap = Object.fromEntries(units.map((u) => [u.id, u]));
-  const groupMap = Object.fromEntries(groups.map((g) => [g.id, g]));
 
   const stockByMaterial = balances.reduce<Record<string, number>>((acc, b) => {
     acc[b.material_id] = (acc[b.material_id] || 0) + parseFloat(b.quantity);
@@ -503,48 +500,8 @@ export default function App() {
               )}
 
               {/* 11. BÁO CÁO NHẬP-XUẤT-TỒN */}
-              {screen === "bao-cao" && (
-                <div className="space-y-6">
-                  <div className="flex items-center justify-between">
-                    <div className="border-l-4 border-amber-500 pl-4">
-                      <h2 className="text-2xl font-bold">Báo cáo nhập–xuất–tồn</h2>
-                      <p className="text-sm text-slate-500">Tổng hợp biến động 30 ngày gần nhất.</p>
-                    </div>
-                    <a
-                      href={`${API_BASE}/reports/in-out-stock/export`}
-                      className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white text-xs font-medium rounded-lg hover:bg-emerald-700"
-                    >
-                      <Download className="w-4 h-4" /> Xuất Excel (.xlsx)
-                    </a>
-                  </div>
-                  <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-                    <table className="w-full text-left text-sm">
-                      <thead className="bg-slate-50 text-slate-500 text-xs uppercase">
-                        <tr>
-                          <th className="px-5 py-3">Mã</th>
-                          <th className="px-5 py-3">Vật liệu</th>
-                          <th className="px-5 py-3">Đầu kỳ</th>
-                          <th className="px-5 py-3">Nhập</th>
-                          <th className="px-5 py-3">Xuất</th>
-                          <th className="px-5 py-3">Cuối kỳ</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200">
-                        {reportRows.map((r) => (
-                          <tr key={r.material_code}>
-                            <td className="px-5 py-3 font-mono text-xs">{r.material_code}</td>
-                            <td className="px-5 py-3 font-medium">{r.material_name}</td>
-                            <td className="px-5 py-3">{r.opening_stock}</td>
-                            <td className="px-5 py-3 text-emerald-600">+{r.total_in}</td>
-                            <td className="px-5 py-3 text-red-600">-{r.total_out}</td>
-                            <td className="px-5 py-3 font-bold">{r.closing_stock} {r.unit}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
+              {screen === "bao-cao" && <ReportPanel />}
+              {/* 12–15. SETUP SCREENS */}
               {(screen === "vat-lieu" ||
                 screen === "nhom-vat-lieu" ||
                 screen === "don-vi-tinh" ||
