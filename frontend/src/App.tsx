@@ -1,3 +1,5 @@
+import { API_BASE, apiGet, apiPost } from "./api";
+import SetupPanels from "./components/SetupPanels";
 import { useEffect, useState } from "react";
 import {
   BarChart3,
@@ -20,7 +22,6 @@ import {
   Download,
   RefreshCw,
 } from "lucide-react";
-import { API_BASE, apiGet } from "./api";
 import TransactionPanel, {
   type Balance,
   type Location,
@@ -451,11 +452,12 @@ export default function App() {
                           <th className="px-5 py-3">Vật liệu</th>
                           <th className="px-5 py-3">Số lượng</th>
                           <th className="px-5 py-3">Ô kệ</th>
+                          <th className="px-5 py-3 text-right">Thao tác</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
                         {transactions.map((t) => (
-                          <tr key={t.id}>
+                          <tr key={t.id} className="hover:bg-slate-50">
                             <td className="px-5 py-3 font-mono text-xs">{t.transaction_code}</td>
                             <td className="px-5 py-3 text-xs font-semibold">{t.transaction_type}</td>
                             <td className="px-5 py-3">{matMap[t.material_id]?.material_name ?? "—"}</td>
@@ -464,8 +466,36 @@ export default function App() {
                               {t.from_location_id ? locMap[t.from_location_id]?.location_code : "—"} →{" "}
                               {t.to_location_id ? locMap[t.to_location_id]?.location_code : "—"}
                             </td>
+                            <td className="px-5 py-3 text-right">
+                              {t.transaction_code.startsWith("REV-") ? (
+                                <span className="text-xs text-slate-400">Phiếu hoàn tác</span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    if (!window.confirm(`Hoàn tác phiếu ${t.transaction_code}?`)) return;
+                                    try {
+                                      await apiPost(`/transactions/${t.id}/reverse`, {});
+                                      await loadAll();
+                                    } catch (err: unknown) {
+                                      alert(err instanceof Error ? err.message : "Không thể hoàn tác.");
+                                    }
+                                  }}
+                                  className="px-2.5 py-1 text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded hover:bg-amber-100 cursor-pointer"
+                                >
+                                  Hoàn tác
+                                </button>
+                              )}
+                            </td>
                           </tr>
                         ))}
+                        {transactions.length === 0 && (
+                          <tr>
+                            <td colSpan={6} className="px-5 py-8 text-center text-slate-400">
+                              Chưa có giao dịch nào được ghi nhận.
+                            </td>
+                          </tr>
+                        )}
                       </tbody>
                     </table>
                   </div>
@@ -515,110 +545,21 @@ export default function App() {
                   </div>
                 </div>
               )}
-
-              {/* 12–14. SETUP CATALOGS */}
-              {screen === "vat-lieu" && (
-                <div className="space-y-4">
-                  <div className="border-l-4 border-amber-500 pl-4">
-                    <h2 className="text-2xl font-bold">Nguyên vật liệu</h2>
-                    <p className="text-sm text-slate-500">Danh mục nguyên vật liệu trong kho.</p>
-                  </div>
-                  <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-                    <table className="w-full text-left text-sm">
-                      <thead className="bg-slate-50 text-slate-500 text-xs uppercase">
-                        <tr>
-                          <th className="px-6 py-3">Mã</th>
-                          <th className="px-6 py-3">Tên</th>
-                          <th className="px-6 py-3">Nhóm</th>
-                          <th className="px-6 py-3">Đơn vị</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200">
-                        {materials.map((m) => (
-                          <tr key={m.id}>
-                            <td className="px-6 py-3 font-mono text-xs">{m.material_code}</td>
-                            <td className="px-6 py-3 font-medium">{m.material_name}</td>
-                            <td className="px-6 py-3 text-slate-500">{groupMap[m.group_id]?.name}</td>
-                            <td className="px-6 py-3 text-slate-500">{unitMap[m.unit_id]?.name}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
+              {(screen === "vat-lieu" ||
+                screen === "nhom-vat-lieu" ||
+                screen === "don-vi-tinh" ||
+                screen === "vi-tri") && (
+                <SetupPanels
+                  screen={screen}
+                  materials={materials}
+                  groups={groups}
+                  units={units}
+                  locations={locations}
+                  balances={balances}
+                  onRefresh={loadAll}
+                />
               )}
-
-              {screen === "nhom-vat-lieu" && (
-                <div className="space-y-4">
-                  <div className="border-l-4 border-amber-500 pl-4">
-                    <h2 className="text-2xl font-bold">Nhóm vật liệu</h2>
-                  </div>
-                  <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-200">
-                    {groups.map((g) => (
-                      <div key={g.id} className="px-6 py-3.5 text-sm font-medium">{g.name}</div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {screen === "don-vi-tinh" && (
-                <div className="space-y-4">
-                  <div className="border-l-4 border-amber-500 pl-4">
-                    <h2 className="text-2xl font-bold">Đơn vị tính</h2>
-                  </div>
-                  <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-200">
-                    {units.map((u) => (
-                      <div key={u.id} className="px-6 py-3.5 text-sm flex justify-between">
-                        <span className="font-medium">{u.name}</span>
-                        <span className="text-xs text-slate-500">
-                          {u.allow_decimal ? "Cho phép số thập phân" : "Chỉ số nguyên"}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* 15. VỊ TRÍ KHO (5x6 RACK MAP) */}
-              {screen === "vi-tri" && (
-                <div className="space-y-6">
-                  <div className="border-l-4 border-amber-500 pl-4">
-                    <h2 className="text-2xl font-bold">Vị trí kho</h2>
-                    <p className="text-sm text-slate-500">Sơ đồ 5 kệ × 6 ô (30 vị trí lưu trữ).</p>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
-                    {locations.map((loc) => {
-                      const slotBalances = balances.filter((b) => b.location_id === loc.id);
-                      return (
-                        <div
-                          key={loc.id}
-                          className={`p-4 rounded-xl border ${
-                            slotBalances.length > 0
-                              ? "bg-amber-50/60 border-amber-300"
-                              : "bg-white border-slate-200"
-                          }`}
-                        >
-                          <div className="text-xs font-bold text-slate-500 mb-2">Ô {loc.location_code}</div>
-                          {slotBalances.length === 0 ? (
-                            <div className="text-xs text-slate-400">Trống</div>
-                          ) : (
-                            <ul className="space-y-1">
-                              {slotBalances.map((b) => (
-                                <li key={b.id} className="text-xs flex justify-between gap-1">
-                                  <span className="font-mono text-slate-800 truncate">
-                                    {matMap[b.material_id]?.material_code}
-                                  </span>
-                                  <span className="font-bold">{b.quantity}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+              
             </>
           )}
         </div>

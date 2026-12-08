@@ -1,6 +1,5 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.routers import setup, transactions
 from app.routers import reports, setup, transactions
 
 app = FastAPI(
@@ -9,7 +8,6 @@ app = FastAPI(
     description="REST API for raw material inventory tracking, atomic stock movements, and reporting.",
 )
 
-# Allow React (Vite) frontend to call this API locally
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],
@@ -20,10 +18,9 @@ app.add_middleware(
 
 app.include_router(setup.router)
 app.include_router(transactions.router)
+app.include_router(reports.router)
 
 
 @app.get("/", tags=["Health"])
 def health_check():
     return {"status": "ok", "service": "Kalotoys WMS API"}
-
-app.include_router(reports.router)

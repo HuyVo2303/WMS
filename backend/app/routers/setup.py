@@ -1,15 +1,16 @@
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.models import Location, Material, MaterialGroup, Unit
+from app.models import Location, Material, MaterialGroup, Shelf, Unit
 from app.schemas import (
     GroupCreate, GroupRead, GroupUpdate,
     LocationRead,
     MaterialCreate, MaterialRead, MaterialUpdate,
-    UnitCreate, UnitRead, UnitUpdate,
+    UnitCreate, UnitRead,
 )
 
 router = APIRouter(prefix="/api/setup", tags=["Setup (Thiết lập kho)"])
@@ -41,7 +42,11 @@ def update_group(group_id: UUID, payload: GroupUpdate, db: Session = Depends(get
         raise HTTPException(status_code=404, detail="Group not found.")
     for k, v in payload.model_dump(exclude_unset=True).items():
         setattr(obj, k, v)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Material group name already exists.")
     db.refresh(obj)
     return obj
 
@@ -119,7 +124,11 @@ def update_material(material_id: UUID, payload: MaterialUpdate, db: Session = De
         raise HTTPException(status_code=404, detail="Material not found.")
     for k, v in payload.model_dump(exclude_unset=True).items():
         setattr(obj, k, v)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Material code exists or invalid group/unit ID.")
     db.refresh(obj)
     return obj
 
@@ -138,7 +147,43 @@ def delete_material(material_id: UUID, db: Session = Depends(get_db)):
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-# --- Locations ---
+# --- Locations & Shelves ---
 @router.get("/locations", response_model=list[LocationRead])
 def list_locations(db: Session = Depends(get_db)):
     return db.execute(select(Location).order_by(Location.location_code)).scalars().all()
+
+
+class ShelfCreate(BaseModel):
+    rack_number: int = Field(..., ge=1)
+    slot_count: int = Field(6, ge=1, le=20)
+
+
+@router.post("/shelves", status_code=status.HTTP_201_CREATED)
+def create_shelf_with_slots(payload: ShelfCreate, db: Session = Depends(get_db)):
+    existing = db.execute(
+        select(Shelf).where(Shelf.rack_number == payload.rack_number)
+    ).scalar_one_or_none()
+    if existing:
+        raise HTTPException(status_code=409, detail=f"Kệ số {payload.rack_number} đã tồn tại.")
+
+    shelf = Shelf(rack_number=payload.rack_number)
+    db.add(shelf)
+    db.flush()
+
+    created_locations = []
+    for slot_num in range(1, payload.slot_count + 1):
+        loc = Location(
+            shelf_id=shelf.id,
+            slot_number=slot_num,
+            location_code=f"{payload.rack_number}-{slot_num}",
+            is_active=True,
+        )
+        db.add(loc)
+        created_locations.append(loc)
+
+    db.commit()
+    return {
+        "shelf_id": str(shelf.id),
+        "rack_number": shelf.rack_number,
+        "slots_created": len(created_locations),
+    }

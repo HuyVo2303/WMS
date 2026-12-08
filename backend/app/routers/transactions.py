@@ -118,3 +118,79 @@ def list_balances(db: Session = Depends(get_db)):
         .scalars()
         .all()
     )
+
+
+@router.post(
+    "/transactions/{transaction_id}/reverse",
+    response_model=TransactionRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def reverse_transaction(transaction_id: UUID, db: Session = Depends(get_db)):
+    orig = db.get(InvTransaction, transaction_id)
+    if not orig:
+        raise HTTPException(status_code=404, detail="Transaction not found.")
+
+    if orig.transaction_code.startswith("REV-"):
+        raise HTTPException(status_code=400, detail="Không thể hoàn tác một phiếu hoàn tác.")
+
+    marker = f"Hoàn tác cho phiếu {orig.transaction_code}"
+    already_reversed = db.execute(
+        select(InvTransaction.id).where(InvTransaction.reason == marker)
+    ).first()
+    if already_reversed:
+        raise HTTPException(status_code=400, detail="Phiếu này đã được hoàn tác trước đó.")
+
+    # Map original movement to its exact opposite
+    if orig.transaction_type in (TransactionType.IN, TransactionType.RETURN, TransactionType.ADJUST_IN):
+        rev_type = TransactionType.ADJUST_OUT
+        rev_from, rev_to = orig.to_location_id, None
+    elif orig.transaction_type in (TransactionType.OUT, TransactionType.ADJUST_OUT):
+        rev_type = TransactionType.ADJUST_IN
+        rev_from, rev_to = None, orig.from_location_id
+    elif orig.transaction_type == TransactionType.TRANSFER:
+        rev_type = TransactionType.TRANSFER
+        rev_from, rev_to = orig.to_location_id, orig.from_location_id
+    else:
+        raise HTTPException(status_code=400, detail="Unsupported transaction type.")
+
+    # Deduct from source slot if reversal removes stock
+    if rev_from:
+        src_bal = db.execute(
+            select(InvBalance)
+            .where(InvBalance.material_id == orig.material_id, InvBalance.location_id == rev_from)
+            .with_for_update()
+        ).scalar_one_or_none()
+        if not src_bal or src_bal.quantity < orig.quantity:
+            raise HTTPException(
+                status_code=400,
+                detail="Không đủ tồn kho tại ô kệ để hoàn tác phiếu nhập này.",
+            )
+        src_bal.quantity -= orig.quantity
+
+    # Add to destination slot if reversal restores stock
+    if rev_to:
+        dst_bal = db.execute(
+            select(InvBalance)
+            .where(InvBalance.material_id == orig.material_id, InvBalance.location_id == rev_to)
+            .with_for_update()
+        ).scalar_one_or_none()
+        if dst_bal:
+            dst_bal.quantity += orig.quantity
+        else:
+            db.add(InvBalance(material_id=orig.material_id, location_id=rev_to, quantity=orig.quantity))
+
+    rev_tx = InvTransaction(
+        transaction_code=f"REV-{orig.transaction_code}",
+        transaction_type=rev_type,
+        material_id=orig.material_id,
+        from_location_id=rev_from,
+        to_location_id=rev_to,
+        quantity=orig.quantity,
+        counterparty=orig.counterparty,
+        reason=marker,
+        notes=f"Auto-reversal of {orig.transaction_code}",
+    )
+    db.add(rev_tx)
+    db.commit()
+    db.refresh(rev_tx)
+    return rev_tx
