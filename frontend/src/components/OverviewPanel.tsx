@@ -515,8 +515,6 @@ export default function OverviewPanel({
 
           <div className="grid grid-cols-7 gap-2 items-center pt-4">
             {days.map((d) => {
-              const inPct = Math.round((d.inCount / maxFlow) * 100);
-              const outPct = Math.round((d.outCount / maxFlow) * 100);
               return (
                 <div
                   key={d.key}

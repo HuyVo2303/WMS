@@ -67,12 +67,6 @@ interface Transaction {
   reason: string | null;
 }
 
-interface OverviewKPI {
-  total_materials: number;
-  low_stock_count: number;
-  transactions_last_7_days: number;
-}
-
 interface AlertItem {
   material_code: string;
   material_name: string;
@@ -80,17 +74,6 @@ interface AlertItem {
   current_stock: number;
   minimum_stock: number;
   shortage: number;
-}
-
-interface ReportRow {
-  material_code: string;
-  material_name: string;
-  group: string;
-  unit: string;
-  opening_stock: number;
-  total_in: number;
-  total_out: number;
-  closing_stock: number;
 }
 
 const NAV_GROUPS: { title?: string; items: { id: ScreenId; label: string; icon: typeof Bell }[] }[] = [
@@ -146,7 +129,6 @@ export default function App() {
   const [locations, setLocations] = useState<Location[]>([]);
   const [balances, setBalances] = useState<Balance[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [overview, setOverview] = useState<OverviewKPI | null>(null);
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -155,16 +137,14 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
-      const [grps, uns, mats, locs, bals, txs, ov, alts] = await Promise.all([
+      const [grps, uns, mats, locs, bals, txs, alts] = await Promise.all([
         apiGet<Group[]>("/setup/groups"),
         apiGet<Unit[]>("/setup/units"),
         apiGet<Material[]>("/setup/materials"),
         apiGet<Location[]>("/setup/locations"),
         apiGet<Balance[]>("/balances"),
         apiGet<Transaction[]>("/transactions?limit=50"),
-        apiGet<OverviewKPI>("/reports/overview"),
         apiGet<AlertItem[]>("/reports/alerts"),
-        apiGet<ReportRow[]>("/reports/in-out-stock"),
       ]);
       setGroups(grps);
       setUnits(uns);
@@ -172,7 +152,6 @@ export default function App() {
       setLocations(locs);
       setBalances(bals);
       setTransactions(txs);
-      setOverview(ov);
       setAlerts(alts);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Không thể kết nối FastAPI (port 8000).");
