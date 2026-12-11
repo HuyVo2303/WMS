@@ -220,9 +220,11 @@ export default function App() {
       <aside className="w-64 bg-white border-r border-slate-200 flex flex-col shrink-0">
         <div className="p-4 border-b border-slate-100">
           <div className="flex items-center gap-3 px-1">
-            <div className="w-9 h-9 rounded-lg bg-slate-900 text-amber-400 font-bold flex items-center justify-center text-sm">
-              KT
-            </div>
+            <img
+              src="/logo.png"
+              alt="Kalotoys Logo"
+              className="w-9 h-9 rounded-lg object-cover shrink-0"
+            />
             <div>
               <div className="font-bold text-slate-900 leading-tight">Kalotoys</div>
               <div className="text-xs text-slate-500">Quản lý kho</div>
