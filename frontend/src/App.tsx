@@ -2,6 +2,7 @@ import { apiGet, apiPost } from "./api";
 import SetupPanels from "./components/SetupPanels";
 import { useEffect, useState } from "react";
 import ReportPanel from "./components/ReportPanel";
+import OverviewPanel from "./components/OverviewPanel";
 import {
   BarChart3,
   LayoutGrid,
@@ -271,7 +272,18 @@ export default function App() {
                           <Icon className="w-4 h-4 shrink-0" />
                           <span>{label}</span>
                         </span>
+                        <span className="flex items-center gap-1.5">
+                        {id === "canh-bao" && alerts.length > 0 && (
+                          <span
+                            className="relative inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold bg-red-600 text-white"
+                            aria-label={`${alerts.length} cảnh báo`}
+                          >
+                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
+                            <span className="relative">{alerts.length}</span>
+                          </span>
+                        )}
                         {active && <ChevronRight className="w-3.5 h-3.5 text-amber-400" />}
+                      </span>
                       </button>
                     </li>
                   );
@@ -328,26 +340,16 @@ export default function App() {
 
               {/* 2. TỔNG QUAN */}
               {screen === "tong-quan" && (
-                <div className="space-y-6">
-                  <div className="border-l-4 border-amber-500 pl-4">
-                    <h2 className="text-2xl font-bold">Tổng quan</h2>
-                    <p className="text-sm text-slate-500">Tình trạng kho nguyên vật liệu hiện tại.</p>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div className="bg-white p-5 rounded-xl border border-slate-200">
-                      <p className="text-sm text-slate-500">Nguyên vật liệu đang dùng</p>
-                      <p className="text-3xl font-bold mt-1">{overview?.total_materials ?? 0}</p>
-                    </div>
-                    <div className="bg-white p-5 rounded-xl border border-slate-200">
-                      <p className="text-sm text-slate-500">Cảnh báo tồn thấp</p>
-                      <p className="text-3xl font-bold mt-1 text-red-600">{overview?.low_stock_count ?? 0}</p>
-                    </div>
-                    <div className="bg-white p-5 rounded-xl border border-slate-200">
-                      <p className="text-sm text-slate-500">Giao dịch 7 ngày qua</p>
-                      <p className="text-3xl font-bold mt-1">{overview?.transactions_last_7_days ?? 0}</p>
-                    </div>
-                  </div>
-                </div>
+                <OverviewPanel
+                  materials={materials}
+                  groups={groups}
+                  units={units}
+                  locations={locations}
+                  balances={balances}
+                  transactions={transactions}
+                  alerts={alerts}
+                  onNavigate={(target) => setScreen(target)}
+                />
               )}
 
               {/* 3. TỒN KHO */}
